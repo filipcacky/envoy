@@ -84,6 +84,8 @@ public:
    * connections belonging to the parent process during draining (in the absence of BPF delivery to
    * the correct process), via its listenerWorkerRouter.
    * The HotRestart instance is responsible for recognizing "any" addresses (e.g. "0.0.0.0").
+   * Called when the listener starts on the workers, replacing the previous registration for the
+   * address.
    * @param address supplies the address and port of the listening socket.
    * @param listener_config is the UdpListenerConfig to receive packets forwarded for the given
    * address.

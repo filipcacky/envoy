@@ -363,6 +363,8 @@ public:
     return listener_factory_context_->listener_factory_context_base_->drainManager();
   }
   absl::Status addSocketFactory(Network::ListenSocketFactoryPtr&& socket_factory);
+  // Makes this listener the receiver of packets the hot restart parent forwards for the address.
+  void registerUdpForwarding(const Network::ListenSocketFactory& socket_factory);
   void setSocketAndOptions(const Network::SocketSharedPtr& socket);
   const Network::Socket::OptionsSharedPtr& listenSocketOptions(uint32_t address_index) {
     ASSERT(listen_socket_options_list_.size() > address_index);
@@ -530,7 +532,7 @@ private:
   void buildAccessLog(const envoy::config::listener::v3::Listener& config);
   absl::Status buildInternalListener(const envoy::config::listener::v3::Listener& config);
   absl::Status validateConfig();
-  bool buildUdpListenerWorkerRouter(const Network::Address::Instance& address,
+  void buildUdpListenerWorkerRouter(const Network::Address::Instance& address,
                                     uint32_t concurrency);
   absl::Status buildUdpListenerFactory(const envoy::config::listener::v3::Listener& config,
                                        uint32_t concurrency);

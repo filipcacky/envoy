@@ -1046,6 +1046,10 @@ bool ListenerManagerImpl::doFinalPreWorkerListenerInit(
         return false;
       }
     }
+    // Only now, as a warming or failed listener mustn't take the forwarded packets.
+    for (Network::ListenSocketFactory* socket_factory : socket_factories) {
+      listener.registerUdpForwarding(*socket_factory);
+    }
     return true;
   }
   END_TRY

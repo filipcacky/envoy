@@ -791,18 +791,17 @@ ListenerImpl::buildInternalListener(const envoy::config::listener::v3::Listener&
   return absl::OkStatus();
 }
 
-bool ListenerImpl::buildUdpListenerWorkerRouter(const Network::Address::Instance& address,
+void ListenerImpl::buildUdpListenerWorkerRouter(const Network::Address::Instance& address,
                                                 uint32_t concurrency) {
   if (socket_type_ != Network::Socket::Type::Datagram) {
-    return false;
+    return;
   }
   auto iter = udp_listener_config_->listener_worker_routers_.find(address.asString());
   if (iter != udp_listener_config_->listener_worker_routers_.end()) {
-    return false;
+    return;
   }
   udp_listener_config_->listener_worker_routers_.emplace(
       address.asString(), std::make_unique<Network::UdpListenerWorkerRouterImpl>(concurrency));
-  return true;
 }
 
 absl::Status
@@ -1281,13 +1280,17 @@ Init::Manager& ListenerImpl::initManager() { return *dynamic_init_manager_; }
 
 absl::Status ListenerImpl::addSocketFactory(Network::ListenSocketFactoryPtr&& socket_factory) {
   RETURN_IF_NOT_OK(buildConnectionBalancer(configInternal(), *socket_factory->localAddress()));
-  if (buildUdpListenerWorkerRouter(*socket_factory->localAddress(),
-                                   parent_.server_.options().concurrency())) {
-    parent_.server_.hotRestart().registerUdpForwardingListener(socket_factory->localAddress(),
-                                                               udp_listener_config_);
-  }
+  buildUdpListenerWorkerRouter(*socket_factory->localAddress(),
+                               parent_.server_.options().concurrency());
   socket_factories_.emplace_back(std::move(socket_factory));
   return absl::OkStatus();
+}
+
+void ListenerImpl::registerUdpForwarding(const Network::ListenSocketFactory& socket_factory) {
+  if (socket_type_ == Network::Socket::Type::Datagram) {
+    parent_.server_.hotRestart().registerUdpForwardingListener(socket_factory.localAddress(),
+                                                               udp_listener_config_);
+  }
 }
 
 ListenerImpl::InPlaceUpdate

@@ -319,6 +319,33 @@ TEST_F(HotRestartingChildTest, ForwardsPacketToRegisteredListenerOnMatch) {
   EXPECT_LOG_NOT_CONTAINS("error", "", fake_parent_->sendUdpForwardingMessage(msg));
 }
 
+// A listener replacing the one on the address takes over its forwarded packets.
+TEST_F(HotRestartingChildTest, ForwardsPacketToLastRegisteredListener) {
+  envoy::HotRestartMessage msg;
+  auto* packet = msg.mutable_request()->mutable_forwarded_udp_packet();
+  auto old_udp_listener_config = std::make_shared<Network::MockUdpListenerConfig>();
+  auto new_udp_listener_config = std::make_shared<Network::MockUdpListenerConfig>();
+  auto test_listener_addr = *Network::Utility::resolveUrl("udp://127.0.0.1:1234");
+  auto test_remote_addr = *Network::Utility::resolveUrl("udp://127.0.0.1:4321");
+  HotRestartUdpForwardingTestHelper helper(*hot_restarting_child_);
+  helper.registerUdpForwardingListener(
+      test_listener_addr,
+      std::dynamic_pointer_cast<Network::UdpListenerConfig>(old_udp_listener_config));
+  helper.registerUdpForwardingListener(
+      test_listener_addr,
+      std::dynamic_pointer_cast<Network::UdpListenerConfig>(new_udp_listener_config));
+  packet->set_local_addr(Network::Utility::urlFromDatagramAddress(*test_listener_addr));
+  packet->set_peer_addr(Network::Utility::urlFromDatagramAddress(*test_remote_addr));
+  packet->set_worker_index(0);
+  packet->set_payload("beep boop");
+  Network::MockUdpListenerWorkerRouter mock_worker_router;
+  EXPECT_CALL(*old_udp_listener_config, listenerWorkerRouter(_)).Times(0);
+  EXPECT_CALL(*new_udp_listener_config, listenerWorkerRouter(_))
+      .WillOnce(ReturnRef(mock_worker_router));
+  EXPECT_CALL(mock_worker_router, deliver(0, _));
+  EXPECT_LOG_NOT_CONTAINS("error", "", fake_parent_->sendUdpForwardingMessage(msg));
+}
+
 // The hot restart deadlock: the parent forwards UDP packets to the child from its main thread
 // and blocks when the child's socket is full; the child's main thread waits for the parent's
 // reply (here: to a stats request) without reading forwarded packets. Each main thread then waits

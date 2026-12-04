@@ -20,16 +20,9 @@ std::string HotRestartingChild::UdpForwardingContext::key(absl::string_view netw
 void HotRestartingChild::UdpForwardingContext::registerListener(
     Network::Address::InstanceConstSharedPtr address,
     std::shared_ptr<Network::UdpListenerConfig> listener_config) {
-  // TODO(filipcacky): A listener replaced by a non-filter-chain-only LDS update isn't registered,
-  // as the old entry keeps its address. It can't replace the entry here, as addSocketFactory()
-  // registers before update failures and warming. Maybe register when it is added to the workers
-  // instead.
-  const bool inserted =
-      listener_map_
-          .try_emplace(key(address->networkNamespace().value_or(""), address->asString()),
-                       WeakForwardEntry{address, listener_config})
-          .second;
-  ASSERT(inserted, "Two udp listeners on the same address shouldn't be possible");
+  // A listener replacing the one serving the address takes over.
+  listener_map_.insert_or_assign(key(address->networkNamespace().value_or(""), address->asString()),
+                                 WeakForwardEntry{address, listener_config});
 }
 
 HotRestartingChild::UdpForwardingContext::ListenerMap::iterator

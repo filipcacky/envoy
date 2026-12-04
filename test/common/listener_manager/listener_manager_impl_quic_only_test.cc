@@ -1145,6 +1145,76 @@ TEST_P(ListenerManagerImplQuicWorkerRoutingTest, InPlaceUpdateDoesNotReinitializ
   EXPECT_CALL(*listener1, onDestroy());
 }
 
+TEST_P(ListenerManagerImplQuicWorkerRoutingTest, StartupListenerRegistersUdpForwarding) {
+  expectWorkerRoutingInit(absl::OkStatus());
+  expectCreateUdpListenSocket();
+  testing::MockFunction<void()> workers_starting;
+  {
+    testing::InSequence s;
+    EXPECT_CALL(workers_starting, Call());
+    EXPECT_CALL(server_.hot_restart_, registerUdpForwardingListener(_, _));
+  }
+  EXPECT_TRUE(addOrUpdateListener(quicListener(), "version1"));
+
+  workers_starting.Call();
+  EXPECT_CALL(*worker_, addListener);
+  startWorkers();
+}
+
+TEST_P(ListenerManagerImplQuicWorkerRoutingTest, WarmedListenerRegistersUdpForwarding) {
+  startWorkers();
+
+  Init::ExpectableTargetImpl init_target("cid-generator-target");
+  expectWorkerRoutingInit(absl::OkStatus(), &init_target);
+  expectCreateUdpListenSocket();
+  init_target.expectInitialize();
+  testing::MockFunction<void()> warmed;
+  {
+    testing::InSequence s;
+    EXPECT_CALL(warmed, Call());
+    EXPECT_CALL(server_.hot_restart_, registerUdpForwardingListener(_, _));
+  }
+  EXPECT_TRUE(addOrUpdateListener(quicListener(), "version1"));
+
+  warmed.Call();
+  EXPECT_CALL(*worker_, addListener);
+  init_target.ready();
+  callAddCompletionOnWorkers();
+}
+
+// The forwarded packets go to the listener replacing the one serving the address.
+TEST_P(ListenerManagerImplQuicWorkerRoutingTest, UpdatedListenerRegistersUdpForwarding) {
+  startWorkers();
+
+  std::shared_ptr<Network::UdpListenerConfig> registered_config;
+  expectWorkerRoutingInit(absl::OkStatus());
+  ListenerHandle* listener1 = expectListenerCreate(false, true);
+  expectCreateUdpListenSocket();
+  EXPECT_CALL(server_.hot_restart_, registerUdpForwardingListener(_, _))
+      .WillOnce(testing::SaveArg<1>(&registered_config));
+  EXPECT_CALL(*worker_, addListener);
+  EXPECT_TRUE(addOrUpdateListener(quicListener(), "version1"));
+  callAddCompletionOnWorkers();
+  EXPECT_EQ(&manager_->listeners().front().get().udpListenerConfig().ref(),
+            registered_config.get());
+
+  expectWorkerRoutingInit(absl::OkStatus());
+  ListenerHandle* listener2 = expectListenerCreate(false, true);
+  EXPECT_CALL(*listener_factory_.socket_, duplicate()).Times(concurrency_);
+  EXPECT_CALL(server_.hot_restart_, registerUdpForwardingListener(_, _))
+      .WillOnce(testing::SaveArg<1>(&registered_config));
+  EXPECT_CALL(*worker_, addListener);
+  EXPECT_CALL(*worker_, stopListener);
+  EXPECT_CALL(*listener1->drain_manager_, startDrainSequence(Network::DrainDirection::All, _));
+  EXPECT_TRUE(addOrUpdateListener(quicListener(1500), "version2"));
+  callAddCompletionOnWorkers();
+  EXPECT_EQ(&manager_->listeners().front().get().udpListenerConfig().ref(),
+            registered_config.get());
+
+  EXPECT_CALL(*listener2, onDestroy());
+  EXPECT_CALL(*listener1, onDestroy());
+}
+
 INSTANTIATE_TEST_SUITE_P(Matcher, ListenerManagerImplQuicWorkerRoutingTest,
                          ::testing::Values(std::make_tuple(/*use_matcher=*/false,
                                                            /*defer_worker_routing_init=*/true)));
